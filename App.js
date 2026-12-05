@@ -63,6 +63,38 @@ const MALE_CATEGORIES = [
 const FEMALE_MOODS = ['Casual', 'Work', 'Date', 'Cute'];
 const MALE_MOODS = ['Casual', 'Work', 'Date'];
 
+const COLOR_DOT_MAP = {
+  black: '#111827',
+  white: '#f8fafc',
+  'off-white': '#f1f5f9',
+  cream: '#fef3c7',
+  ivory: '#fffbeb',
+  beige: '#d6c7b2',
+  camel: '#c19a6b',
+  brown: '#78350f',
+  taupe: '#8b7d7b',
+  grey: '#9ca3af',
+  gray: '#9ca3af',
+  charcoal: '#374151',
+  navy: '#1e3a8a',
+  blue: '#3b82f6',
+  'light blue': '#93c5fd',
+  red: '#dc2626',
+  burgundy: '#7f1d1d',
+  pink: '#f472b6',
+  green: '#16a34a',
+  olive: '#4d7c0f',
+};
+
+function getColorDot(colorName) {
+  const key = (colorName || '').trim().toLowerCase();
+  if (COLOR_DOT_MAP[key]) return COLOR_DOT_MAP[key];
+  for (const [k, hex] of Object.entries(COLOR_DOT_MAP)) {
+    if (key.includes(k)) return hex;
+  }
+  return '#94a3b8';
+}
+
 function PasswordField({
   value,
   onChangeText,
@@ -151,6 +183,13 @@ export default function App() {
   const [selectedItemIds, setSelectedItemIds] = useState([]);
   const [uploadProgress, setUploadProgress] = useState(null);
 
+  // Anchor Item Search & Filter States (Outfit Stylist)
+  const [pickerExpanded, setPickerExpanded] = useState(true);
+  const [anchorCategoryFilter, setAnchorCategoryFilter] = useState('All');
+  const [anchorColorFilter, setAnchorColorFilter] = useState(null);
+  const [anchorSearchQuery, setAnchorSearchQuery] = useState('');
+  const [anchorItem, setAnchorItem] = useState(null);
+
   // Outfit Stylist & Location States
   const [selectedMood, setSelectedMood] = useState('Casual');
   const [tempUnit, setTempUnit] = useState('C'); // 'C' or 'F'
@@ -161,6 +200,7 @@ export default function App() {
   const [locationDeclined, setLocationDeclined] = useState(false);
   const [loadingOutfit, setLoadingOutfit] = useState(false);
   const [outfitResult, setOutfitResult] = useState(null);
+  const [selectedLookIndex, setSelectedLookIndex] = useState(0);
 
   // Enlarged & Edit Garment Modal States
   const [enlargedItem, setEnlargedItem] = useState(null);
@@ -181,7 +221,6 @@ export default function App() {
     checkPersistedSession();
   }, []);
 
-  // 1. Check for, download, and immediately apply new OTA updates
   useEffect(() => {
     if (__DEV__) return;
 
@@ -208,7 +247,6 @@ export default function App() {
     };
   }, []);
 
-  // 2. Show "What's New" once whenever the app boots into a newly applied OTA update
   useEffect(() => {
     if (__DEV__) return;
 
@@ -238,7 +276,12 @@ export default function App() {
     if (userSession) {
       setSelectedCategory('All');
       setSelectedMood('Casual');
+      setAnchorItem(null);
+      setAnchorCategoryFilter('All');
+      setAnchorColorFilter(null);
+      setAnchorSearchQuery('');
       setOutfitResult(null);
+      setSelectedLookIndex(0);
       fetchItems();
     }
   }, [userSession]);
@@ -448,6 +491,7 @@ export default function App() {
           setIsSelectMode(false);
           setSelectedItemIds([]);
           setOutfitResult(null);
+          setAnchorItem(null);
         },
       },
     ]);
@@ -651,7 +695,11 @@ export default function App() {
           if (!prev) return prev;
           return {
             ...prev,
-            items: prev.items.map((it) => (it.id === updated.id ? { ...it, ...updated } : it)),
+            items: (prev.items || []).map((it) => (it.id === updated.id ? { ...it, ...updated } : it)),
+            outfits: (prev.outfits || []).map((look) => ({
+              ...look,
+              items: (look.items || []).map((it) => (it.id === updated.id ? { ...it, ...updated } : it)),
+            })),
           };
         });
         setIsEditingGarment(false);
@@ -668,7 +716,7 @@ export default function App() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsMultipleSelection: true,
-        selectionLimit: 0, // 0 means no limit
+        selectionLimit: 0,
         allowsEditing: false,
         quality: 0.8,
       });
@@ -763,7 +811,12 @@ export default function App() {
     );
   };
 
-  const executeOutfitSuggestion = async (moodToUse, activeCoords, excludeIds = []) => {
+  const executeOutfitSuggestion = async (
+    moodToUse,
+    activeCoords,
+    excludeIds = [],
+    anchorIdToUse = anchorItem ? anchorItem.id : null
+  ) => {
     setLoadingOutfit(true);
     try {
       const result = await suggestWardrobeOutfit(
@@ -774,12 +827,14 @@ export default function App() {
           gender: userSession.gender,
           tempUnit,
           excludeItemIds: excludeIds,
+          anchorItemId: anchorIdToUse,
         },
         userSession.email
       );
 
       if (result.status === 'success') {
         setOutfitResult(result);
+        setSelectedLookIndex(0);
       } else {
         Alert.alert('Outfit Suggestion', result.message || 'Could not generate an outfit.');
       }
@@ -788,11 +843,15 @@ export default function App() {
     }
   };
 
-  const handleRequestOutfit = async (moodToUse = selectedMood, excludeIds = []) => {
+  const handleRequestOutfit = async (
+    moodToUse = selectedMood,
+    excludeIds = [],
+    anchorIdToUse = anchorItem ? anchorItem.id : null
+  ) => {
     setSelectedMood(moodToUse);
 
     if (coords) {
-      executeOutfitSuggestion(moodToUse, coords, excludeIds);
+      executeOutfitSuggestion(moodToUse, coords, excludeIds, anchorIdToUse);
       return;
     }
 
@@ -809,7 +868,7 @@ export default function App() {
         };
         setCoords(freshCoords);
         setLocationDeclined(false);
-        executeOutfitSuggestion(moodToUse, freshCoords, excludeIds);
+        executeOutfitSuggestion(moodToUse, freshCoords, excludeIds, anchorIdToUse);
         return;
       }
     } catch (e) {
@@ -817,7 +876,7 @@ export default function App() {
     }
 
     if (locationDeclined) {
-      executeOutfitSuggestion(moodToUse, null, excludeIds);
+      executeOutfitSuggestion(moodToUse, null, excludeIds, anchorIdToUse);
       return;
     }
 
@@ -842,18 +901,18 @@ export default function App() {
         };
         setCoords(freshCoords);
         setLocationDeclined(false);
-        executeOutfitSuggestion(moodToUse, freshCoords);
+        executeOutfitSuggestion(moodToUse, freshCoords, [], anchorItem ? anchorItem.id : null);
       } else {
         setLocationDeclined(true);
         Alert.alert(
           'Location Off',
           'Generating outfit suggestions based on your mood without local outdoor temperature.'
         );
-        executeOutfitSuggestion(moodToUse, null);
+        executeOutfitSuggestion(moodToUse, null, [], anchorItem ? anchorItem.id : null);
       }
     } catch (err) {
       setLocationDeclined(true);
-      executeOutfitSuggestion(moodToUse, null);
+      executeOutfitSuggestion(moodToUse, null, [], anchorItem ? anchorItem.id : null);
     }
   };
 
@@ -861,7 +920,22 @@ export default function App() {
     setShowLocationDisclaimer(false);
     setLocationDeclined(true);
     const moodToUse = pendingMoodForSuggestion || selectedMood;
-    executeOutfitSuggestion(moodToUse, null);
+    executeOutfitSuggestion(moodToUse, null, [], anchorItem ? anchorItem.id : null);
+  };
+
+  const handleSelectAnchorItem = (item) => {
+    const isSame = anchorItem && anchorItem.id === item.id;
+    const nextAnchor = isSame ? null : item;
+    setAnchorItem(nextAnchor);
+    handleRequestOutfit(selectedMood, [], nextAnchor ? nextAnchor.id : null);
+  };
+
+  const handleClearAnchorItem = () => {
+    setAnchorItem(null);
+    setAnchorCategoryFilter('All');
+    setAnchorColorFilter(null);
+    setAnchorSearchQuery('');
+    handleRequestOutfit(selectedMood, [], null);
   };
 
   const hasValidBrand = (brand) => {
@@ -1111,6 +1185,84 @@ export default function App() {
   const editableCategories = availableCategories.filter((c) => c !== 'All');
   const availableMoods = isFemale ? FEMALE_MOODS : MALE_MOODS;
 
+  const anchorableCategoryList = isFemale
+    ? ['Dresses', 'Tops', 'Sweaters', 'Denim', 'Bottoms', 'Outwear and Jackets']
+    : ['Shirts', 'Tshirts', 'Sweaters', 'Polos', 'Jeans', 'Bottoms', 'Coats and Jackets'];
+
+  const anchorableItems = items.filter(
+    (it) => it.category !== 'Processing' && anchorableCategoryList.includes(it.category)
+  );
+
+  const availableAnchorColors = (() => {
+    const counts = new Map();
+    for (const it of anchorableItems) {
+      if (anchorCategoryFilter !== 'All' && it.category !== anchorCategoryFilter) continue;
+      const col = (it.color || '').trim();
+      if (!col || col.toLowerCase() === 'unknown') continue;
+      counts.set(col, (counts.get(col) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([col]) => col)
+      .slice(0, 12);
+  })();
+
+  const filteredAnchorItems = (() => {
+    const hasFilter =
+      anchorCategoryFilter !== 'All' ||
+      anchorColorFilter !== null ||
+      anchorSearchQuery.trim().length > 0;
+
+    if (!hasFilter) {
+      const spotlight = [];
+      const seenCats = new Set();
+      for (const it of anchorableItems) {
+        const cat = it.category || '';
+        if (!seenCats.has(cat)) {
+          spotlight.push(it);
+          seenCats.add(cat);
+        }
+        if (spotlight.length === 4) break;
+      }
+      return spotlight.length > 0 ? spotlight : anchorableItems.slice(0, 4);
+    }
+
+    const q = anchorSearchQuery.trim().toLowerCase();
+    return anchorableItems.filter((it) => {
+      if (anchorCategoryFilter !== 'All' && it.category !== anchorCategoryFilter) {
+        return false;
+      }
+      if (
+        anchorColorFilter &&
+        (it.color || '').trim().toLowerCase() !== anchorColorFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${it.name || ''} ${it.color || ''} ${it.type || ''} ${it.sub_type || ''} ${it.brand || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  })();
+
+  const looksList =
+    outfitResult && Array.isArray(outfitResult.outfits) && outfitResult.outfits.length > 0
+      ? outfitResult.outfits
+      : outfitResult
+      ? [
+          {
+            label: '#1 Best Match',
+            outfit_title: outfitResult.outfit_title,
+            aesthetic_vibe: outfitResult.aesthetic_vibe,
+            stylist_note: outfitResult.stylist_note,
+            items: outfitResult.items || [],
+          },
+        ]
+      : [];
+
+  const activeLook = looksList[selectedLookIndex] || looksList[0] || null;
+
   const filteredItems =
     selectedCategory === 'All'
       ? items
@@ -1149,7 +1301,6 @@ export default function App() {
         </View>
       </View>
 
-      {/* Main Mode Switcher: Wardrobe vs Outfit Stylist */}
       <View style={styles.modeSwitcherContainer}>
         <TouchableOpacity
           style={[styles.modeTab, activeTab === 'wardrobe' && styles.modeTabActive]}
@@ -1324,7 +1475,6 @@ export default function App() {
                   </TouchableOpacity>
                 )}
 
-                {/* °C / °F Sliding Toggle Switch */}
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={toggleTempUnit}
@@ -1369,29 +1519,211 @@ export default function App() {
             </View>
           </View>
 
+          <View style={styles.anchorPickerCard}>
+            <TouchableOpacity
+              style={styles.anchorPickerHeader}
+              onPress={() => setPickerExpanded((prev) => !prev)}
+            >
+              <Text style={styles.anchorPickerTitle} numberOfLines={1}>
+                {anchorItem
+                  ? `BUILT AROUND: ${anchorItem.name.toUpperCase()}`
+                  : 'PICK A PIECE TO BUILD AROUND (OPTIONAL)'}
+              </Text>
+              {anchorItem ? (
+                <TouchableOpacity onPress={handleClearAnchorItem} style={styles.clearAnchorBtn}>
+                  <Text style={styles.clearAnchorText}>Clear</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.anchorToggleLabel}>{pickerExpanded ? 'Hide' : 'Show'}</Text>
+              )}
+            </TouchableOpacity>
+
+            {pickerExpanded && (
+              <>
+                <View style={styles.anchorSearchRow}>
+                  <TextInput
+                    style={styles.anchorSearchInput}
+                    placeholder="Search item or color (e.g. sweater, black, skirt)..."
+                    placeholderTextColor="#64748b"
+                    value={anchorSearchQuery}
+                    onChangeText={setAnchorSearchQuery}
+                  />
+                  {anchorSearchQuery.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setAnchorSearchQuery('')}
+                      style={styles.anchorClearSearch}
+                    >
+                      <Text style={styles.anchorClearSearchText}>✕</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.anchorFilterRow}
+                >
+                  {['All', ...anchorableCategoryList].map((cat) => {
+                    const active = anchorCategoryFilter === cat;
+                    const label = cat === 'Outwear and Jackets' ? 'Jackets' : cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        style={[styles.anchorFilterChip, active && styles.anchorFilterChipActive]}
+                        onPress={() => {
+                          setAnchorCategoryFilter(cat);
+                          setAnchorColorFilter(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.anchorFilterChipText,
+                            active && styles.anchorFilterChipTextActive,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {availableAnchorColors.length > 0 && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.anchorFilterRow}
+                  >
+                    <TouchableOpacity
+                      style={[
+                        styles.anchorFilterChip,
+                        anchorColorFilter === null && styles.anchorFilterChipActive,
+                      ]}
+                      onPress={() => setAnchorColorFilter(null)}
+                    >
+                      <Text
+                        style={[
+                          styles.anchorFilterChipText,
+                          anchorColorFilter === null && styles.anchorFilterChipTextActive,
+                        ]}
+                      >
+                        All Colors
+                      </Text>
+                    </TouchableOpacity>
+
+                    {availableAnchorColors.map((col) => {
+                      const active = anchorColorFilter === col;
+                      return (
+                        <TouchableOpacity
+                          key={col}
+                          style={[styles.anchorColorChip, active && styles.anchorFilterChipActive]}
+                          onPress={() => setAnchorColorFilter(active ? null : col)}
+                        >
+                          <View
+                            style={[styles.anchorColorDot, { backgroundColor: getColorDot(col) }]}
+                          />
+                          <Text
+                            style={[
+                              styles.anchorFilterChipText,
+                              active && styles.anchorFilterChipTextActive,
+                            ]}
+                          >
+                            {col}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+
+                {filteredAnchorItems.length === 0 ? (
+                  <Text style={styles.anchorEmptyText}>
+                    No matching items found. Try clearing the color or search filter.
+                  </Text>
+                ) : (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.anchorThumbsRow}
+                  >
+                    {filteredAnchorItems.map((item) => {
+                      const isSelected = anchorItem && anchorItem.id === item.id;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          style={[styles.anchorThumbCard, isSelected && styles.anchorThumbCardActive]}
+                          onPress={() => handleSelectAnchorItem(item)}
+                        >
+                          <Image
+                            source={{ uri: `${HOST_ROOT}${item.image_path}` }}
+                            style={styles.anchorThumbImg}
+                            resizeMode="contain"
+                          />
+                          <Text style={styles.anchorThumbName} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </>
+            )}
+          </View>
+
           {loadingOutfit ? (
             <View style={styles.stylistLoadingBox}>
               <ActivityIndicator size="large" color="#f59e0b" />
               <Text style={styles.stylistLoadingText}>
-                Curating a Pinterest-inspired {selectedMood.toLowerCase()} outfit for today's weather...
+                {anchorItem
+                  ? `Finding the best ${selectedMood.toLowerCase()} outfits around your ${anchorItem.name}...`
+                  : `Curating the best ${selectedMood.toLowerCase()} outfits for today's weather...`}
               </Text>
             </View>
-          ) : outfitResult ? (
+          ) : activeLook ? (
             <View style={styles.outfitCard}>
+              {looksList.length > 1 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.looksTabRow}
+                >
+                  {looksList.map((look, idx) => {
+                    const isSelected = idx === selectedLookIndex;
+                    return (
+                      <TouchableOpacity
+                        key={`${look.label || 'look'}-${idx}`}
+                        style={[styles.lookTabPill, isSelected && styles.lookTabPillActive]}
+                        onPress={() => setSelectedLookIndex(idx)}
+                      >
+                        <Text
+                          style={[styles.lookTabPillText, isSelected && styles.lookTabPillTextActive]}
+                        >
+                          {look.label || `Look #${idx + 1}`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+
               <View style={styles.outfitTitleRow}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.outfitMoodTag}>
-                    {outfitResult.mood.toUpperCase()}
-                    {outfitResult.aesthetic_vibe ? ` • ${outfitResult.aesthetic_vibe.toUpperCase()}` : ''}
+                    {(outfitResult?.mood || selectedMood).toUpperCase()}
+                    {activeLook.aesthetic_vibe
+                      ? ` • ${activeLook.aesthetic_vibe.toUpperCase()}`
+                      : ''}
                   </Text>
-                  <Text style={styles.outfitTitle}>{outfitResult.outfit_title}</Text>
+                  <Text style={styles.outfitTitle}>{activeLook.outfit_title}</Text>
                 </View>
                 <TouchableOpacity
                   style={styles.shuffleButton}
                   onPress={() =>
                     handleRequestOutfit(
                       selectedMood,
-                      outfitResult.items.map((i) => i.id)
+                      (activeLook.items || []).map((i) => i.id),
+                      anchorItem ? anchorItem.id : null
                     )
                   }
                 >
@@ -1399,40 +1731,49 @@ export default function App() {
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.stylistNote}>{outfitResult.stylist_note}</Text>
+              <Text style={styles.stylistNote}>{activeLook.stylist_note}</Text>
 
               <View style={styles.outfitGrid}>
-                {outfitResult.items.map((garment) => (
-                  <TouchableOpacity
-                    key={`${garment.slot || garment.category}-${garment.id}`}
-                    style={styles.outfitPieceCard}
-                    activeOpacity={0.85}
-                    onPress={() => openGarmentModal(garment)}
-                  >
-                    <Image
-                      source={{ uri: `${HOST_ROOT}${garment.image_path}` }}
-                      style={styles.outfitPieceImage}
-                      resizeMode="contain"
-                    />
-                    <View style={styles.outfitPieceInfo}>
-                      <Text style={styles.outfitPieceCategory}>
-                        {garment.slot ? `${garment.slot} • ${garment.category}` : garment.category}
-                      </Text>
-                      <Text style={styles.outfitPieceName} numberOfLines={1}>
-                        {garment.name}
-                      </Text>
-                      <Text style={styles.outfitPieceSub} numberOfLines={1}>
-                        {formatCardSubtitle(garment)}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                {(activeLook.items || []).map((garment) => {
+                  const isAnchored = anchorItem && anchorItem.id === garment.id;
+                  return (
+                    <TouchableOpacity
+                      key={`${garment.slot || garment.category}-${garment.id}`}
+                      style={[
+                        styles.outfitPieceCard,
+                        isAnchored && styles.outfitPieceCardAnchored,
+                      ]}
+                      activeOpacity={0.85}
+                      onPress={() => openGarmentModal(garment)}
+                    >
+                      <Image
+                        source={{ uri: `${HOST_ROOT}${garment.image_path}` }}
+                        style={styles.outfitPieceImage}
+                        resizeMode="contain"
+                      />
+                      <View style={styles.outfitPieceInfo}>
+                        <Text style={styles.outfitPieceCategory}>
+                          {garment.slot
+                            ? `${garment.slot} • ${garment.category}`
+                            : garment.category}
+                          {isAnchored ? ' • YOUR PICK' : ''}
+                        </Text>
+                        <Text style={styles.outfitPieceName} numberOfLines={1}>
+                          {garment.name}
+                        </Text>
+                        <Text style={styles.outfitPieceSub} numberOfLines={1}>
+                          {formatCardSubtitle(garment)}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </View>
           ) : (
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyText}>
-                Select a mood above to get weather-matched, Pinterest-inspired outfit recommendations from your wardrobe.
+                Select a mood or pick a garment above to get the best weather-matched outfit combinations.
               </Text>
             </View>
           )}
@@ -1492,7 +1833,6 @@ export default function App() {
                 </View>
               )}
 
-              {/* Reset Password Section inside Account Details (via Email Authentication Code) */}
               <View style={styles.accountSectionDivider} />
               <TouchableOpacity
                 style={styles.accountActionRowBtn}
@@ -1591,7 +1931,6 @@ export default function App() {
                 </View>
               )}
 
-              {/* Delete Account Section with Multi-Step Prompts */}
               <View style={styles.accountSectionDivider} />
               {!showDeleteConfirmBox ? (
                 <TouchableOpacity
@@ -1999,10 +2338,10 @@ const styles = StyleSheet.create({
   checkbox: { position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.6)', borderWidth: 2, borderColor: '#fff', justifyContent: 'center', alignItems: 'center' },
   checkboxSelected: { backgroundColor: '#f59e0b', borderColor: '#f59e0b' },
   checkmark: { color: '#0f172a', fontWeight: 'bold', fontSize: 14 },
-  emptyContainer: { marginTop: 80, alignItems: 'center', paddingHorizontal: 20 },
+  emptyContainer: { marginTop: 60, alignItems: 'center', paddingHorizontal: 20 },
   emptyText: { color: '#64748b', fontSize: 14, textAlign: 'center' },
   stylistScrollContainer: { paddingHorizontal: 16, paddingBottom: 30 },
-  moodSectionCard: { backgroundColor: '#1e293b', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#334155', marginBottom: 14 },
+  moodSectionCard: { backgroundColor: '#1e293b', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#334155', marginBottom: 12 },
   moodHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 },
   sectionHeading: { color: '#f8fafc', fontSize: 16, fontWeight: 'bold' },
   weatherControlsGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -2048,9 +2387,114 @@ const styles = StyleSheet.create({
   moodChipActive: { backgroundColor: '#f59e0b', borderColor: '#f59e0b' },
   moodChipText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
   moodChipTextActive: { color: '#0f172a', fontWeight: 'bold' },
+  anchorPickerCard: {
+    backgroundColor: '#1e293b',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+    marginBottom: 14,
+    gap: 10,
+  },
+  anchorPickerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  anchorPickerTitle: {
+    color: '#f59e0b',
+    fontSize: 11,
+    fontWeight: 'bold',
+    letterSpacing: 0.6,
+    flex: 1,
+  },
+  anchorToggleLabel: { color: '#94a3b8', fontSize: 12, fontWeight: '600' },
+  clearAnchorBtn: {
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+  },
+  clearAnchorText: { color: '#f59e0b', fontSize: 11, fontWeight: 'bold' },
+  anchorSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 10,
+  },
+  anchorSearchInput: { flex: 1, color: '#f8fafc', fontSize: 13, paddingVertical: 8 },
+  anchorClearSearch: { padding: 4 },
+  anchorClearSearchText: { color: '#94a3b8', fontSize: 13, fontWeight: 'bold' },
+  anchorFilterRow: { gap: 6 },
+  anchorFilterChip: {
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  anchorColorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  anchorColorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#64748b',
+  },
+  anchorFilterChipActive: { backgroundColor: '#f59e0b', borderColor: '#f59e0b' },
+  anchorFilterChipText: { color: '#94a3b8', fontSize: 12, fontWeight: '600' },
+  anchorFilterChipTextActive: { color: '#0f172a', fontWeight: 'bold' },
+  anchorEmptyText: { color: '#94a3b8', fontSize: 12 },
+  anchorThumbsRow: { gap: 10, paddingTop: 2 },
+  anchorThumbCard: {
+    width: 102,
+    backgroundColor: '#0f172a',
+    borderRadius: 10,
+    padding: 7,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  anchorThumbCardActive: { borderColor: '#f59e0b', borderWidth: 2 },
+  anchorThumbImg: {
+    width: '100%',
+    height: 76,
+    backgroundColor: '#cbd5e1',
+    borderRadius: 6,
+    marginBottom: 5,
+  },
+  anchorThumbName: { color: '#f8fafc', fontSize: 11, fontWeight: '600' },
   stylistLoadingBox: { backgroundColor: '#1e293b', borderRadius: 14, padding: 30, alignItems: 'center', borderWidth: 1, borderColor: '#334155', gap: 12 },
   stylistLoadingText: { color: '#94a3b8', fontSize: 13, textAlign: 'center' },
   outfitCard: { backgroundColor: '#1e293b', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#334155' },
+  looksTabRow: { gap: 8, marginBottom: 12 },
+  lookTabPill: {
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  lookTabPillActive: { backgroundColor: '#f59e0b', borderColor: '#f59e0b' },
+  lookTabPillText: { color: '#94a3b8', fontSize: 12, fontWeight: '600' },
+  lookTabPillTextActive: { color: '#0f172a', fontWeight: 'bold' },
   outfitTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
   outfitMoodTag: { color: '#f59e0b', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, marginBottom: 2 },
   outfitTitle: { color: '#f8fafc', fontSize: 20, fontWeight: 'bold' },
@@ -2059,6 +2503,7 @@ const styles = StyleSheet.create({
   stylistNote: { color: '#cbd5e1', fontSize: 13, lineHeight: 19, marginBottom: 14 },
   outfitGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   outfitPieceCard: { width: '48%', backgroundColor: '#0f172a', borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#334155', marginBottom: 12 },
+  outfitPieceCardAnchored: { borderColor: '#f59e0b', borderWidth: 1.5 },
   outfitPieceImage: { width: '100%', height: 140, backgroundColor: '#cbd5e1' },
   outfitPieceInfo: { padding: 10 },
   outfitPieceCategory: { color: '#f59e0b', fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase', marginBottom: 2 },

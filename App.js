@@ -924,11 +924,14 @@ export default function App() {
   };
 
   const handleSelectAnchorItem = (item) => {
-    const isSame = anchorItem && anchorItem.id === item.id;
-    const nextAnchor = isSame ? null : item;
-    setAnchorItem(nextAnchor);
-    handleRequestOutfit(selectedMood, [], nextAnchor ? nextAnchor.id : null);
-  };
+  const isSame = anchorItem && anchorItem.id === item.id;
+  const nextAnchor = isSame ? null : item;
+  setAnchorItem(nextAnchor);
+  if (nextAnchor) {
+    setPickerExpanded(false);
+  }
+  handleRequestOutfit(selectedMood, [], nextAnchor ? nextAnchor.id : null);
+};
 
   const handleClearAnchorItem = () => {
     setAnchorItem(null);
@@ -1654,12 +1657,25 @@ export default function App() {
                           style={[styles.anchorThumbCard, isSelected && styles.anchorThumbCardActive]}
                           onPress={() => handleSelectAnchorItem(item)}
                         >
-                          <Image
-                            source={{ uri: `${HOST_ROOT}${item.image_path}` }}
-                            style={styles.anchorThumbImg}
-                            resizeMode="contain"
-                          />
-                          <Text style={styles.anchorThumbName} numberOfLines={1}>
+                          <View style={styles.anchorThumbImgWrap}>
+                            <Image
+                              source={{ uri: `${HOST_ROOT}${item.image_path}` }}
+                              style={styles.anchorThumbImg}
+                              resizeMode="cover"
+                            />
+                            <TouchableOpacity
+                              style={styles.anchorZoomBtn}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                openGarmentModal(item);
+                              }}
+                              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                              accessibilityLabel={`Inspect ${item.name}`}
+                            >
+                              <Ionicons name="expand-outline" size={13} color="#f8fafc" />
+                            </TouchableOpacity>
+                          </View>
+                          <Text style={styles.anchorThumbName} numberOfLines={2}>
                             {item.name}
                           </Text>
                         </TouchableOpacity>
@@ -2464,22 +2480,45 @@ const styles = StyleSheet.create({
   anchorEmptyText: { color: '#94a3b8', fontSize: 12 },
   anchorThumbsRow: { gap: 10, paddingTop: 2 },
   anchorThumbCard: {
-    width: 102,
-    backgroundColor: '#0f172a',
-    borderRadius: 10,
-    padding: 7,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  anchorThumbCardActive: { borderColor: '#f59e0b', borderWidth: 2 },
-  anchorThumbImg: {
-    width: '100%',
-    height: 76,
-    backgroundColor: '#cbd5e1',
-    borderRadius: 6,
-    marginBottom: 5,
-  },
-  anchorThumbName: { color: '#f8fafc', fontSize: 11, fontWeight: '600' },
+  width: 132,
+  backgroundColor: '#0f172a',
+  borderRadius: 10,
+  padding: 7,
+  borderWidth: 1,
+  borderColor: '#334155',
+},
+anchorThumbImgWrap: {
+  position: 'relative',
+  width: '100%',
+  height: 118,
+  backgroundColor: '#cbd5e1',
+  borderRadius: 7,
+  marginBottom: 6,
+  overflow: 'hidden',
+},
+anchorThumbImg: {
+  width: '100%',
+  height: '100%',
+},
+anchorZoomBtn: {
+  position: 'absolute',
+  top: 6,
+  right: 6,
+  width: 24,
+  height: 24,
+  borderRadius: 12,
+  backgroundColor: 'rgba(15, 23, 42, 0.78)',
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderWidth: 1,
+  borderColor: 'rgba(248, 250, 252, 0.25)',
+},
+anchorThumbName: {
+  color: '#f8fafc',
+  fontSize: 11,
+  fontWeight: '600',
+  lineHeight: 14,
+},
   stylistLoadingBox: { backgroundColor: '#1e293b', borderRadius: 14, padding: 30, alignItems: 'center', borderWidth: 1, borderColor: '#334155', gap: 12 },
   stylistLoadingText: { color: '#94a3b8', fontSize: 13, textAlign: 'center' },
   outfitCard: { backgroundColor: '#1e293b', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#334155' },

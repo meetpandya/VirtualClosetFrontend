@@ -195,10 +195,26 @@ export const deleteBatchWardrobeItems = async (itemIds = [], userId) => {
 };
 
 export const suggestWardrobeOutfit = async (
-  { mood, latitude, longitude, gender, tempUnit = 'C', excludeItemIds = [], anchorItemId = null },
+  {
+    mood,
+    latitude,
+    longitude,
+    gender,
+    tempUnit = 'C',
+    excludeItemIds = [],
+    anchorItemId = null,
+    anchorItemIds = null,
+  },
   userId
 ) => {
   const targetUrl = `${API_BASE_URL}/outfits/suggest`;
+
+  const resolvedAnchorIds =
+    Array.isArray(anchorItemIds) && anchorItemIds.length > 0
+      ? anchorItemIds
+      : anchorItemId !== null && anchorItemId !== undefined
+      ? [anchorItemId]
+      : [];
 
   try {
     const response = await fetch(targetUrl, {
@@ -215,7 +231,8 @@ export const suggestWardrobeOutfit = async (
         gender,
         temp_unit: tempUnit,
         exclude_item_ids: excludeItemIds,
-        anchor_item_id: anchorItemId,
+        anchor_item_id: resolvedAnchorIds[0] ?? null,
+        anchor_item_ids: resolvedAnchorIds,
       }),
     });
 
